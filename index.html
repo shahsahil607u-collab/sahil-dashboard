@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Weather Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+      body { font-family: 'Inter', sans-serif; }
+    </style>
+  </head>
+  <body class="bg-gray-100 min-h-screen flex flex-col items-center justify-center p-4">
+    <div class="w-full max-w-5xl mx-auto">
+      <header class="mb-4">
+        <h1 class="text-2xl font-bold text-gray-800">Weather Dashboard</h1>
+
+        <form id="search-form" class="mt-3 flex gap-2" autocomplete="off">
+          <input id="search-input" type="text" placeholder="Search city, e.g. London" class="rounded-full py-2 px-4 flex-grow border border-gray-200 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-200" />
+          <button type="submit" class="rounded-full bg-blue-600 text-white px-4 py-2 font-medium hover:bg-blue-700">Search</button>
+          <button type="button" id="location-btn" class="rounded-full bg-gray-200 text-gray-700 px-4 py-2 font-medium hover:bg-gray-300">Use My Location</button>
+        </form>
+      </header>
+    </div>
+
+    <main class="w-full max-w-5xl mx-auto mt-4">
+      <!-- Loader -->
+      <div id="loader" class="flex flex-col items-center justify-center p-8">
+        <div class="w-14 h-14 rounded-full border-4 border-blue-400 border-t-transparent animate-spin"></div>
+        <p class="mt-3 text-gray-600">Fetching weather...</p>
+      </div>
+
+      <!-- Error message -->
+      <div id="error-message" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mt-4"></div>
+
+      <!-- Weather Card -->
+      <section id="weather-container" class="hidden mt-6 bg-white/30 backdrop-blur-xl shadow-2xl rounded-3xl p-6">
+        <div class="grid md:grid-cols-3 gap-8">
+          <!-- Column 1: Current Weather -->
+          <div class="space-y-3">
+            <h2 id="current-city" class="text-3xl font-bold">—</h2>
+            <p id="current-time" class="text-gray-600">Local: —</p>
+            <div id="current-icon" class="w-32 h-32 flex items-center justify-center"></div>
+            <p id="current-temp" class="text-7xl font-bold">—°C</p>
+            <p id="current-desc" class="text-xl text-gray-700">—</p>
+            <p id="last-updated" class="text-sm text-gray-500">Updated: —</p>
+          </div>
+
+          <!-- Column 2: Current Details -->
+          <div class="grid grid-cols-2 gap-4">
+            <div class="bg-white/60 rounded-xl p-4 shadow-inner">
+              <p class="text-sm text-gray-600">Humidity</p>
+              <p id="current-humidity" class="text-xl font-semibold">—%</p>
+            </div>
+            <div class="bg-white/60 rounded-xl p-4 shadow-inner">
+              <p class="text-sm text-gray-600">Wind</p>
+              <p id="current-wind" class="text-xl font-semibold">— km/h</p>
+            </div>
+            <div class="bg-white/60 rounded-xl p-4 shadow-inner">
+              <p class="text-sm text-gray-600">Feels Like</p>
+              <p id="current-feels-like" class="text-xl font-semibold">—°C</p>
+            </div>
+            <div class="bg-white/60 rounded-xl p-4 shadow-inner">
+              <p class="text-sm text-gray-600">Pressure</p>
+              <p id="current-pressure" class="text-xl font-semibold">— hPa</p>
+            </div>
+          </div>
+
+          <!-- Column 3: Forecast -->
+          <div>
+            <h3 class="text-lg font-semibold mb-3">5-Day Forecast</h3>
+            <div id="forecast-container" class="bg-white/40 rounded-xl p-3">
+              <!-- forecast items injected here -->
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="mt-6 text-sm text-gray-500">Data by Open-Meteo.</footer>
+
+    <script>
+      // DOM refs
+      const loader = document.getElementById('loader');
+      const errorMessage = document.getElementById('error-message');
+      const weatherContainer = document.getElementById('weather-container');
+      const searchForm = document.getElementById('search-form');
+      const searchInput = document.getElementById('search-input');
+      const locationBtn = document.getElementById('location-btn');
+
+      const currentCity = document.getElementById('current-city');
+      const currentTime = document.getElementById('current-time');
+      const currentIcon = document.getElementById('current-icon');
+      const currentTemp = document.getElementById('current-temp');
+      const currentDesc = document.getElementById('current-desc');
+      const lastUpdated = document.getElementById('last-updated');
+
+      const humidityEl = document.getElementById('current-humidity');
+      const windEl = document.getElementById('current-wind');
+      const feelsEl = document.getElementById('current-feels-like');
+      const pressureEl = document.getElementById('current-pressure');
+
+      const forecastContainer = document.getElementById('forecast-container');
+
+      let isLoading = false;
+
+      function toggleLoader(show) {
+        isLoading = !!show;
+        if (isLoading) {
+          loader.classList.remove('hidden');
+          weatherContainer.classList.add('hidden');
+          errorMessage.classList.add('hidden');
+        } else {
+          loader.classList.add('hidden');
+        }
+      }
+
+      function showError(message) {
+        loader.classList.add('hidden');
+        weatherContainer.classList.add('hidden');
+        errorMessage.textContent = message;
+        errorMessage.classList.remove('hidden');
+      }
+
+      // Map WMO codes to inline SVGs and descriptions
+      function getWeatherIcon(code, size = 48) {
+        // Use number
+        const c = Number(code);
+        if (c === 0) return sunSVG(size);
+        if ([1,2,3].includes(c)) return partlyCloudySVG(size);
+        if ([45,48].includes(c)) return fogSVG(size);
+        if ([51,53,55,61,63,65].includes(c)) return rainSVG(size);
+        if ([71,73,75,85,86].includes(c)) return snowSVG(size);
+        if ([95,96,99].includes(c)) return thunderSVG(size);
+        return cloudSVG(size);
+      }
+
+      function getWeatherDescription(code) {
+        const c = Number(code);
+        const map = {
+          0: 'Clear sky',
+          1: 'Mainly clear',
+          2: 'Partly cloudy',
+          3: 'Overcast',
+          45: 'Fog', 48: 'Depositing rime fog',
+          51: 'Light drizzle', 53: 'Moderate drizzle', 55: 'Dense drizzle',
+          61: 'Slight rain', 63: 'Moderate rain', 65: 'Heavy rain',
+          71: 'Slight snow', 73: 'Moderate snow', 75: 'Heavy snow',
+          85: 'Light snow showers', 86: 'Heavy snow showers',
+          95: 'Thunderstorm', 96: 'Thunderstorm with slight hail', 99: 'Thunderstorm with heavy hail'
+        };
+        return map[c] || 'Unknown';
+      }
+
+      function sunSVG(size) {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="#FDB813" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" fill="#FFD54A"/>
+            <g stroke="#FDB813">
+              <path d="M12 2v2"/>
+              <path d="M12 20v2"/>
+              <path d="M4.93 4.93l1.41 1.41"/>
+              <path d="M17.66 17.66l1.41 1.41"/>
+              <path d="M2 12h2"/>
+              <path d="M20 12h2"/>
+              <path d="M4.93 19.07l1.41-1.41"/>
+              <path d="M17.66 6.34l1.41-1.41"/>
+            </g>
+          </svg>`;
+      }
+
+      function partlyCloudySVG(size) {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3a4 4 0 0 0-4 4" stroke="#FDB813" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            <path d="M20 16.58A4 4 0 0 0 16 12H15a4 4 0 1 0-7.9 1.1A5 5 0 1 0 20 16.58z" fill="#E6EEF7" stroke="#9AAFCC" stroke-width="0.8"/>
+          </svg>`;
+      }
+
+      function fogSVG(size) {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none">
+            <g stroke="#9AAFCC" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12h18"/>
+              <path d="M3 16h18"/>
+              <path d="M3 8h18"/>
+            </g>
+          </svg>`;
+      }
+
+      function rainSVG(size) {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none">
+            <path d="M20 16.58A4 4 0 0 0 16 12H15a4 4 0 1 0-7.9 1.1A5 5 0 1 0 20 16.58z" fill="#E6EEF7" stroke="#9AAFCC" stroke-width="0.8"/>
+            <g stroke="#4EA0E6" stroke-width="1.4" stroke-linecap="round">
+              <path d="M8 20l0 2"/>
+              <path d="M12 20l0 2"/>
+              <path d="M16 20l0 2"/>
+            </g>
+          </svg>`;
+      }
+
+      function snowSVG(size) {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none">
+            <path d="M20 16.58A4 4 0 0 0 16 12H15a4 4 0 1 0-7.9 1.1A5 5 0 1 0 20 16.58z" fill="#F3F7FB" stroke="#B6C6D9" stroke-width="0.8"/>
+            <g stroke="#9FB4CC" stroke-width="1.2" stroke-linecap="round">
+              <path d="M8 19v.5"/>
+              <path d="M8 20.2l.7-.7"/>
+              <path d="M8 20.2l-.7-.7"/>
+            </g>
+          </svg>`;
+      }
+
+      function thunderSVG(size) {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none">
+            <path d="M13 13l-2 4 4-1-2 4" stroke="#F59E0B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M20 16.58A4 4 0 0 0 16 12H15a4 4 0 1 0-7.9 1.1A5 5 0 1 0 20 16.58z" fill="#EDE7FF" stroke="#9AAFCC" stroke-width="0.8"/>
+          </svg>`;
+      }
+
+      function cloudSVG(size) {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none">
+            <path d="M20 16.58A4 4 0 0 0 16 12H15a4 4 0 1 0-7.9 1.1A5 5 0 1 0 20 16.58z" fill="#E6EEF7" stroke="#9AAFCC" stroke-width="0.8"/>
+          </svg>`;
+      }
+
+      function formatDate(dateString) {
+        const d = new Date(dateString);
+        return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+      }
+
+      function formatTime(dateString) {
+        try {
+          const d = new Date(dateString);
+          return 'Local: ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch (e) {
+          return 'Local: —';
+        }
+      }
+
+      // Core fetcher
+      async function fetchWeather(lat, lon, cityName = '—') {
+        toggleLoader(true);
+        errorMessage.classList.add('hidden');
+        try {
+          // Use the requested Open-Meteo URL shape
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=6`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('Weather fetch failed');
+          const data = await res.json();
+
+          // Normalize to expected properties
+          const normalized = normalizeWeatherResponse(data);
+
+          updateUI(normalized, cityName);
+        } catch (err) {
+          console.error(err);
+          showError('Failed to fetch weather.');
+        } finally {
+          toggleLoader(false);
+        }
+      }
+
+      // Accept both event and programmatic calls
+      async function searchByCity(eOrName) {
+        let cityName = '';
+        if (typeof eOrName === 'string') {
+          cityName = eOrName;
+        } else if (eOrName && eOrName.preventDefault) {
+          eOrName.preventDefault();
+          cityName = searchInput.value.trim();
+        }
+        if (!cityName) return;
+
+        toggleLoader(true);
+        errorMessage.classList.add('hidden');
+        try {
+          const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1`;
+          const res = await fetch(gUrl);
+          if (!res.ok) throw new Error('Geocoding failed');
+          const data = await res.json();
+          if (!data.results || data.results.length === 0) {
+            showError('City not found.');
+            return;
+          }
+          const r = data.results[0];
+          const name = r.name + (r.country ? `, ${r.country}` : '');
+          await fetchWeather(r.latitude, r.longitude, name);
+        } catch (err) {
+          console.error(err);
+          showError('Failed to find city.');
+        } finally {
+          toggleLoader(false);
+        }
+      }
+
+      function searchByLocation() {
+        if (!navigator.geolocation) {
+          showError('Geolocation not supported.');
+          return;
+        }
+        toggleLoader(true);
+        errorMessage.classList.add('hidden');
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          await fetchWeather(lat, lon, 'Your Location');
+        }, (err) => {
+          console.error(err);
+          showError('Unable to get location.');
+          toggleLoader(false);
+        });
+      }
+
+      function normalizeWeatherResponse(data) {
+        // If API returned a 'current' object with the expected fields, use it.
+        // Otherwise map from 'current_weather' and hourly/daily arrays when possible.
+        const now = {};
+        if (data.current) {
+          now.temperature_2m = data.current.temperature_2m ?? null;
+          now.relative_humidity_2m = data.current.relative_humidity_2m ?? null;
+          now.apparent_temperature = data.current.apparent_temperature ?? null;
+          now.weather_code = data.current.weather_code ?? null;
+          now.wind_speed_10m = data.current.wind_speed_10m ?? null;
+          now.time = data.current.time ?? data.current.time;
+        } else if (data.current_weather) {
+          now.temperature_2m = data.current_weather.temperature ?? null;
+          now.weather_code = data.current_weather.weathercode ?? data.current_weather.weather_code ?? null;
+          now.wind_speed_10m = data.current_weather.windspeed ?? null;
+          now.time = data.current_weather.time ?? null;
+          // Try to pick humidity and apparent from hourly if present
+          if (data.hourly && data.hourly.time) {
+            const idx = data.hourly.time.indexOf(now.time);
+            if (idx !== -1) {
+              now.relative_humidity_2m = data.hourly.relativehumidity_2m ? data.hourly.relativehumidity_2m[idx] : null;
+              now.apparent_temperature = data.hourly.apparent_temperature ? data.hourly.apparent_temperature[idx] : null;
+            }
+          }
+        }
+
+        // Use daily arrays for forecast
+        const daily = data.daily || { time: [], weather_code: [], temperature_2m_max: [], temperature_2m_min: [] };
+
+        return { current: now, daily, raw: data };
+      }
+
+      function updateUI(data, cityName) {
+        try {
+          currentCity.textContent = cityName || '—';
+          currentTime.textContent = data.current.time ? formatTime(data.current.time) : 'Local: —';
+          currentIcon.innerHTML = getWeatherIcon(data.current.weather_code, 96);
+          currentTemp.textContent = data.current.temperature_2m != null ? `${Math.round(data.current.temperature_2m)}°C` : '—°C';
+          currentDesc.textContent = getWeatherDescription(data.current.weather_code);
+          lastUpdated.textContent = data.current.time ? `Updated: ${new Date(data.current.time).toLocaleString()}` : 'Updated: —';
+
+          humidityEl.textContent = data.current.relative_humidity_2m != null ? `${Math.round(data.current.relative_humidity_2m)}%` : '—%';
+          windEl.textContent = data.current.wind_speed_10m != null ? `${Math.round(data.current.wind_speed_10m)} km/h` : '— km/h';
+          feelsEl.textContent = data.current.apparent_temperature != null ? `${Math.round(data.current.apparent_temperature)}°C` : '—°C';
+          pressureEl.textContent = data.raw && data.raw.current && data.raw.current.pressure ? `${data.raw.current.pressure} hPa` : '— hPa';
+
+          // Forecast
+          forecastContainer.innerHTML = '';
+          const days = data.daily.time || [];
+          for (let i = 1; i <= 5; i++) {
+            if (!days[i]) continue;
+            const day = days[i];
+            const wcode = data.daily.weather_code ? data.daily.weather_code[i] : null;
+            const tmax = data.daily.temperature_2m_max ? Math.round(data.daily.temperature_2m_max[i]) : '—';
+            const tmin = data.daily.temperature_2m_min ? Math.round(data.daily.temperature_2m_min[i]) : '—';
+
+            const el = document.createElement('div');
+            el.className = 'flex justify-between items-center py-2 border-b border-b-gray-200';
+            el.innerHTML = `
+              <div class="flex-1">
+                <div class="text-sm font-medium">${formatDate(day)}</div>
+              </div>
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8">${getWeatherIcon(wcode, 28)}</div>
+                <div class="text-sm text-gray-700">${tmax}° / ${tmin}°</div>
+              </div>
+            `;
+            forecastContainer.appendChild(el);
+          }
+
+          weatherContainer.classList.remove('hidden');
+          errorMessage.classList.add('hidden');
+        } catch (err) {
+          console.error(err);
+          showError('Failed to render weather.');
+        }
+      }
+
+      // Event listeners
+      searchForm.addEventListener('submit', searchByCity);
+      locationBtn.addEventListener('click', searchByLocation);
+
+      // Initial load
+      document.addEventListener('DOMContentLoaded', () => {
+        // Load London by default
+        searchInput.value = 'London';
+        searchByCity('London');
+      });
+    </script>
+  </body>
+</html>
